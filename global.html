@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel Global | Bank Security Operations</title>
+<link rel="stylesheet" href="/global-static/global.css">
+<script src="/global-static/global.js" defer></script>
+</head>
+<body>
+<header><div class="brand"><span class="mark">S</span><div><strong>SecureBank Sentinel</strong><small>GLOBAL SECURITY OPERATIONS</small></div></div>
+<span class="tag">Simulation environment</span></header>
+<main>
+<div class="intro"><div><p class="eyebrow">MULTI-BANK WORKSPACE</p><h1>Security command centre</h1><p>Tenant-scoped incidents and controlled response reviews.</p></div></div>
+<section class="panel" id="access"><h2>Connect bank workspace</h2>
+<p>Enter a scoped platform credential issued by your administrator. Use only synthetic credentials in this preview.</p>
+<form id="connect"><label>Scoped credential<input id="token" type="password" autocomplete="off" required minlength="32"></label><button>Connect</button></form></section>
+<div id="workspace" hidden>
+<div class="bar"><div><strong id="bank"></strong><small id="role"></small></div><button id="disconnect" class="secondary">Disconnect</button></div>
+<div class="metrics" id="metrics"></div>
+<section class="panel"><h2>Payment and threat monitoring</h2>
+<p>Last 24 hours of received telemetry for this bank.</p>
+<div class="metrics" id="telemetry-metrics"></div>
+<div class="breakdowns"><div><h3>Channels</h3><div id="channels"></div></div>
+<div><h3>Signals</h3><div id="signals"></div></div>
+<div><h3>Services</h3><div id="services"></div></div></div></section>
+<section class="panel"><h2>Escalation notifications</h2><div id="notifications"></div></section>
+<div class="columns"><section class="panel"><div class="bar"><h2>Incident queue</h2><button id="refresh" class="secondary">Refresh</button></div><div id="queue"></div></section>
+<section class="panel"><h2>Investigation workspace</h2><div id="detail"><p>Select an incident to inspect evidence.</p></div></section></div>
+<section class="panel" id="audit-panel" hidden><h2>Audit trail</h2><div id="audit"></div></section>
+</div>
+<p id="message" role="status" aria-live="polite"></p>
+<footer>Sentinel Global · Synthetic evaluation only · No live banking actions</footer>
+</main></body></html>
+
