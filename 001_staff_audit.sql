@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS staff(username TEXT PRIMARY KEY, role TEXT NOT NULL, pw TEXT NOT NULL,
+  totp TEXT, last_step INT DEFAULT 0, active INT DEFAULT 1);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts REAL, actor TEXT, action TEXT, ip TEXT,
+  status INT, mac TEXT);
+
