@@ -94,6 +94,11 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def private_host(url):
+    """Railway private networking is already encrypted and its databases offer no verifiable TLS."""
+    return (make_url(url).host or "").endswith(".railway.internal")
+
+
 def scoped(table):
     return select(table).where(table.c.bank == g.bank)
 
@@ -119,9 +124,13 @@ def create_app(config=None):
     url = app.config["DATABASE_URL"]
     if not url or not app.config["REDIS_URL"]:
         raise RuntimeError("Configure GLOBAL_DATABASE_URL and GLOBAL_REDIS_URL, or explicitly enable local development")
-    if not dev and (not url.startswith("postgresql+psycopg://") or not app.config["REDIS_URL"].startswith("rediss://")
-                    or make_url(url).query.get("sslmode") != "verify-full"):
-        raise RuntimeError("Non-development mode requires PostgreSQL with sslmode=verify-full and TLS Redis")
+    redis_url = app.config["REDIS_URL"]
+    if not dev and (not url.startswith("postgresql+psycopg://")
+                    or not (make_url(url).query.get("sslmode") == "verify-full" or private_host(url))
+                    or not (redis_url.startswith("rediss://")
+                            or (redis_url.startswith("redis://") and private_host(redis_url)))):
+        raise RuntimeError("Non-development mode requires PostgreSQL with sslmode=verify-full and TLS Redis, "
+                           "or Railway private network addresses")
     if os.getenv("GLOBAL_TRUST_PROXY") == "1":
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
