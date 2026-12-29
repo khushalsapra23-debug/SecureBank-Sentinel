@@ -29,6 +29,17 @@ def call(client, token, path, body=None):
     return client.get(path, headers=headers) if body is None else client.post(path, headers=headers, json=body)
 
 
+def test_readiness_requires_initialized_schema(env):
+    app, client, _ = env
+    assert client.get("/health/live").status_code == 200
+    assert client.get("/health/ready").status_code == 200
+    with app.extensions["global_engine"].begin() as conn:
+        conn.execute(update(s.versions).values(version=999))
+    response = client.get("/health/ready")
+    assert response.status_code == 503
+    assert response.json == {"status": "unavailable"}
+
+
 def test_overview_scoped_and_upi(env):
     _, client, tokens = env
     sensor = tokens["demo-bank-a sensor"]

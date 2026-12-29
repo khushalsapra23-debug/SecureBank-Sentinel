@@ -159,9 +159,9 @@ def create_app(config=None):
     # Run checks on each request so a changed role or missing policy cannot silently go unnoticed.
     @app.before_request
     def authenticate():
-        if not dev and not request.is_secure and request.path != "/health/live":
+        if not dev and not request.is_secure and request.path not in ("/health/live", "/health/ready"):
             return jsonify(error="HTTPS required"), 400
-        if request.path == "/" or request.path.startswith("/global-static/") or request.path == "/health/live":
+        if request.path == "/" or request.path.startswith("/global-static/") or request.path in ("/health/live", "/health/ready"):
             return
         check_runtime()
         auth = request.headers.get("Authorization", "")
@@ -220,8 +220,29 @@ def create_app(config=None):
         return render_template("global.html")
 
     @app.get("/health/live")
+    @limiter.exempt
     def live():
         return jsonify(status="ok")
+
+    @app.get("/health/ready")
+    @limiter.exempt
+    def ready():
+        """Report dependency readiness without exposing connection details."""
+        try:
+            check_runtime()
+            with engine.connect() as conn:
+                if conn.execute(select(versions.c.version)).scalar_one_or_none() != 2:
+                    return jsonify(status="unavailable"), 503
+            if app.config["REDIS_URL"] != "memory://":
+                from redis import Redis
+                client = Redis.from_url(app.config["REDIS_URL"], socket_connect_timeout=2, socket_timeout=2)
+                try:
+                    client.ping()
+                finally:
+                    client.close()
+        except Exception:
+            return jsonify(status="unavailable"), 503
+        return jsonify(status="ready")
 
     @app.get("/api/whoami")
     def whoami():

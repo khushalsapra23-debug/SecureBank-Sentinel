@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: securebank-sentinel
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements-deploy.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 global_app:app
+    healthCheckPath: /health/ready
+    envVars:
+      - key: SENTINEL_GLOBAL_DEV
+        value: "0"
+      - key: GLOBAL_TRUST_PROXY
+        value: "1"
+      - key: GLOBAL_DATABASE_URL
+        sync: false
+      - key: GLOBAL_REDIS_URL
+        sync: false

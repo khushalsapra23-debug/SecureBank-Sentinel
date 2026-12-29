@@ -1,0 +1,2 @@
+-r requirements-global.txt
+gunicorn>=23,<24
