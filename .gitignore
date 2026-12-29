@@ -1,5 +1,0 @@
-sentinel.db
-__pycache__/
-.venv/
-
-*.devkeys.json
