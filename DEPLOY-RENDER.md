@@ -73,3 +73,21 @@ Render references
 - https://render.com/docs/key-value
 - https://render.com/docs/postgresql-creating-connecting
 - https://render.com/docs/free
+
+## Deploy on Railway
+
+Add Postgres and Redis from Railway's templates, then set on the web service:
+
+- `SENTINEL_RUNTIME_PASSWORD`: a long random value, letters and digits only
+- `SENTINEL_OWNER_DATABASE_URL=${{Postgres.DATABASE_URL}}`
+- `GLOBAL_DATABASE_URL=postgresql+psycopg://sentinel_runtime:${{SENTINEL_RUNTIME_PASSWORD}}@${{Postgres.RAILWAY_PRIVATE_DOMAIN}}:5432/${{Postgres.PGDATABASE}}`
+- `GLOBAL_REDIS_URL=${{Redis.REDIS_URL}}`
+- `GLOBAL_TRUST_PROXY=1`
+- `SENTINEL_ACCESS_TOKEN`: 32 to 128 random characters. This is what you paste into the site.
+  It signs in as an analyst on a synthetic bank and lasts 30 days from the latest deploy.
+
+Pre-deploy command: `python deploy/railway_bootstrap.py`. Health check path: `/health/ready`.
+
+Connections to `*.railway.internal` hosts are accepted without TLS, because Railway's private
+network is already encrypted. All other hosts still require verified TLS. The owner URL is
+also visible to the web process on this setup, so use it for synthetic data only.
