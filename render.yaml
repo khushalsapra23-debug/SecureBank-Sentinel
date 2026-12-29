@@ -2,7 +2,7 @@ services:
   - type: web
     name: securebank-sentinel
     runtime: python
-    plan: starter
+    plan: free
     buildCommand: pip install -r requirements-deploy.txt
     startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 global_app:app
     healthCheckPath: /health/ready
