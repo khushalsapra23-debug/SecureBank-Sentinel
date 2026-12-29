@@ -1,0 +1,6 @@
+flask
+scikit-learn
+reportlab
+gunicorn
+cryptography
+

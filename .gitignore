@@ -1,0 +1,12 @@
+sentinel.db
+__pycache__/
+.venv/
+
+*.devkeys.json
+global-dev.db*
+*.db-wal
+*.db-shm
+.pytest_cache/
+.env
+.env.*
+

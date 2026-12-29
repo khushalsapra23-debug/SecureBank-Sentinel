@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureBank Sentinel</title>
+<style>
+:root{color-scheme:light;--bg:#f2f5f3;--panel:#fff;--ink:#10231f;--muted:#52665f;--line:#d3ddd8;--brand:#0f5c4d;--gold:#f0b429;--bad:#b3261e;--warn:#8a5a00;--ok:#1d6b45}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0e1a17;--panel:#162621;--ink:#e6efeb;--muted:#9db3ab;--line:#2c433c;--brand:#1f7a67;--bad:#ff8a80;--warn:#f0b429;--ok:#6fd3a0}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--brand);color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:4px solid var(--gold)}
+h1{margin:0;font-size:21px}h2{font-size:18px;margin:0 0 10px}
+main{max-width:1050px;margin:auto;padding:16px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px;overflow-x:auto}
+button,input,select,textarea{font:inherit;border-radius:6px;padding:8px 12px;margin:0 6px 8px 0}
+input,select,textarea{border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+button{background:var(--brand);color:#fff;border:1px solid var(--brand);cursor:pointer}button:hover{filter:brightness(1.15)}
+button:disabled{opacity:.45;cursor:default}
+.alt{background:transparent;color:var(--ink);border-color:var(--line)}header .alt{color:#fff;border-color:#fff8;margin:0}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{background:none;color:var(--muted);border:0;border-bottom:3px solid transparent;border-radius:0;margin:0}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--gold);font-weight:700}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-top:1px solid var(--line);vertical-align:top}
+tr[data-user]{cursor:pointer}tr[data-user]:hover{background:var(--bg)}
+.big{font-size:34px;font-weight:700;display:block}.muted{color:var(--muted)}
+.block,.rejected,.blocked,.failed{color:var(--bad);font-weight:700}.verify,.pending,.held,.challenged{color:var(--warn);font-weight:700}.allow,.completed,.released{color:var(--ok)}
+#stats{display:flex;flex-wrap:wrap;gap:12px}#stats section{flex:1;min-width:170px}
+#login{max-width:400px;margin:30px auto}#login input:not([type=checkbox]),#login select,#login>div>button{width:100%}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:8px;max-width:90%}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;max-width:360px}
+.notice{border-left:6px solid var(--gold)}
+</style>
+</head>
+<body>
+<header><h1>SecureBank Sentinel</h1><button class="alt" id="out" hidden>Sign out</button></header>
+<main>
+<section id="login">
+  <div class="tabs" id="roles"><button data-role="customer">Customer</button><button data-role="admin">Bank admin</button></div>
+  <div id="custFields"><label>Username<select id="user"><option>asha</option><option>ravi</option><option>meena</option><option>john</option><option>sara</option></select></label></div>
+  <div id="staffFields" hidden><label>Staff username<input id="staff" value="admin" autocomplete="username"></label><label>MFA code (if enabled)<input id="otp" inputmode="numeric" autocomplete="one-time-code"></label></div>
+  <label>Password<input id="pw" type="password" autocomplete="current-password"></label>
+  <label><input type="checkbox" id="show"> Show password</label><br>
+  <label id="newWrap"><input type="checkbox" id="newdev"> Demo: sign in from a new device in London</label>
+  <div><button id="go">Sign in</button></div>
+  <p class="muted">Simulated data.</p>
+</section>
+
+<div id="customer" hidden>
+  <nav class="tabs" id="ctabs"></nav>
+  <section class="notice" id="alert" hidden></section>
+  <div data-tab="Home"><section><span class="muted" id="hello"></span><span class="big" id="bal"></span>available balance</section><section><h2>Recent payments</h2><table id="recent"></table></section></div>
+  <div data-tab="Send money"><section><h2>Send money</h2>
+    <div id="chips"></div>
+    <input id="payee" placeholder="Who to pay" aria-label="Who to pay" maxlength="40">
+    <input id="amt" type="number" min="1" placeholder="Amount ₹" aria-label="Amount in rupees"><br>
+    <button class="alt" data-amt="500">₹500</button><button class="alt" data-amt="2000">₹2,000</button><button class="alt" data-amt="5000">₹5,000</button><br>
+    <button id="send">Review payment</button></section></div>
+  <div data-tab="History"><section><h2>Payment history</h2><input id="find" type="search" placeholder="Search payee or status" aria-label="Search"><a href="/api/me/statement.csv">Download statement</a><table id="history"></table></section></div>
+  <div data-tab="Security">
+    <section><h2>Freeze account</h2><p id="fstate"></p><input id="fpw" type="password" placeholder="Password to unfreeze" aria-label="Password to unfreeze"><button id="freeze"></button></section>
+    <section><h2>Sign-in activity</h2><table id="logins"></table></section></div>
+  <div data-tab="Help"><section><h2>Stay safe</h2>
+    <details open><summary>I see a payment I did not make</summary><p>Freeze your account, then press Report next to the payment in History.</p></details>
+    <details><summary>Why is my payment waiting?</summary><p>Something looked unusual, such as a new payee or device. Pending payments need your confirmation from your usual device. Held payments need a bank review.</p></details>
+    <details><summary>Will the bank ask for my password?</summary><p>No. Never share a password, PIN or OTP with anyone who calls or messages you. In India, you can report cyber fraud by calling 1930.</p></details></section></div>
+</div>
+
+<div id="admin" hidden>
+<section id="auditbox" hidden><h2>Staff and security audit (simulated data)</h2><p id="auditstate"></p><table id="audit"></table></section>
+  <div id="stats"></div>
+  <section><h2>Attack simulator</h2>
+    <button data-act="simulate/normal">Send normal traffic</button><button data-act="simulate/takeover">Launch account takeover</button><button data-act="simulate/spray">Launch password spraying</button><button class="alt" data-act="tamper">Tamper with a record</button><button class="alt" data-act="reset">Reset simulation</button>
+    <a href="/api/report.pdf">Download PDF report</a><div id="chain"></div></section>
+  <section><h2>Account protection</h2><p class="muted">Select a row to filter the timeline.</p><table id="accounts"></table></section>
+  <section><h2>Customer reports</h2><table id="reports"></table></section>
+  <section><h2>Threat intelligence</h2><table id="ips"></table></section>
+  <section><h2>Live activity</h2><label>Account <select id="who"><option value="">All</option></select></label><table id="events"></table></section>
+</div>
+</main>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"><form method="dialog"><p id="q"></p><input id="note" placeholder="What happened? (optional)" aria-label="Note" maxlength="300"><br><button value="yes">Confirm</button><button class="alt" value="no">Go back</button></form></dialog>
+<script>
+const $=id=>document.getElementById(id),all=s=>document.querySelectorAll(s);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const rupees=n=>"₹"+n.toLocaleString("en-IN");
+const when=t=>new Date(t*1000).toLocaleString("en-IN",{dateStyle:"short",timeStyle:"short"});
+let role="customer",signed=null,data,tab="Home",timer;
+function toast(m){$("toast").textContent=m;$("toast").hidden=false;clearTimeout(timer);timer=setTimeout(()=>$("toast").hidden=true,4000)}
+async function post(path,body={}){
+  const {token}=await (await fetch("/api/csrf")).json();
+  const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":token},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){toast(j.error||"Something went wrong. Try again.");return null}
+  return j}
+function ask(q,withNote){
+  $("q").textContent=q;$("note").value="";$("note").hidden=!withNote;$("dlg").returnValue="no";$("dlg").showModal();
+  return new Promise(ok=>$("dlg").onclose=()=>ok($("dlg").returnValue==="yes"))}
+const table=(id,head,list,empty,attrs=[])=>$(id).innerHTML=list.length?"<tr>"+head.map(h=>`<th>${h}</th>`).join("")+"</tr>"+list.map((r,i)=>`<tr ${attrs[i]||""}>`+r.map(c=>`<td>${c}</td>`).join("")+"</tr>").join(""):`<tr><td class="muted">${empty}</td></tr>`;
+const btn=(key,val,label,off)=>`<button data-${key}="${val}" ${off?"disabled":""}>${label}</button>`;
+function setRole(r){role=r;all("[data-role]").forEach(b=>b.setAttribute("aria-selected",b.dataset.role===r));$("custFields").hidden=$("newWrap").hidden=r!=="customer";$("staffFields").hidden=r!=="admin"}
+function show(view){signed=view==="login"?null:view;["login","customer","admin"].forEach(v=>$(v).hidden=v!==view);$("out").hidden=!signed}
+async function load(){
+  const want=signed;if(!want)return;
+  const r=await fetch(want==="admin"?"/api/dashboard":"/api/me");
+  if(signed!==want)return;
+  if(!r.ok){if(r.status===401)show("login");return}
+  data=await r.json();want==="admin"?(renderAdmin(),data.can_audit?loadAudit():$("auditbox").hidden=true):renderCustomer()}
+async function loadAudit(){
+  const r=await fetch("/api/audit");$("auditbox").hidden=!r.ok;if(!r.ok)return;const a=await r.json();
+  $("auditstate").textContent=a.intact?"Signed chain verified":"Audit log has been altered";
+  table("audit",["When","Who","Action","IP","Result"],a.entries.map(e=>[when(e.ts),esc(e.actor),esc(e.action),esc(e.ip),e.status]),"No entries")}
+function goTab(t){tab=t;all("#ctabs button").forEach(b=>b.setAttribute("aria-selected",b.textContent===t));all("[data-tab]").forEach(d=>d.hidden=d.dataset.tab!==t)}
+function payRows(list){return list.map(e=>[when(e.ts),esc(e.payee),rupees(e.amount),
+  `<span class="${e.status}">${esc(e.status)}</span>`+(e.why.length&&e.status!=="completed"?`<br><small class="muted">${esc(e.why.join(", "))}</small>`:""),
+  data.reported.includes(e.id)?"Reported":`<button class="alt" data-report="${e.id}">Report</button>`])}
+function renderCustomer(){
+  const pays=data.events.filter(e=>e.kind==="transfer"),head=["When","Paid to","Amount","Status",""];
+  $("hello").textContent="Welcome, "+data.user[0].toUpperCase()+data.user.slice(1);$("bal").textContent=rupees(data.balance);
+  const waiting=pays.filter(e=>["pending","held"].includes(e.status));
+  $("alert").hidden=!waiting.length&&data.trusted&&!data.frozen;
+  $("alert").innerHTML=(data.frozen?"<p><b>Your account is frozen.</b> No money can be sent.</p>":"")+(data.trusted?"":"<p>You are on a new device. You can cancel payments but not confirm them.</p>")+
+    waiting.map(e=>`<p><b>${rupees(e.amount)} to ${esc(e.payee)}</b> is ${e.status==="held"?"held for bank review":"waiting for you"}.<br>${e.status==="pending"?btn("yes",e.id,"Yes, this was me",!data.trusted||data.frozen):""}${btn("no",e.id,"Cancel payment")}</p>`).join("");
+  table("recent",head,payRows(pays.slice(0,5)),"No payments yet. Choose Send money to make one.");
+  const f=$("find").value.toLowerCase();
+  table("history",head,payRows(pays.filter(e=>(e.payee+" "+e.status).includes(f))),"No matching payments.");
+  table("logins",["When","City","Device","Result"],data.events.filter(e=>e.kind!=="transfer").slice(0,15).map(e=>[when(e.ts),esc(e.city),esc(e.device),`<span class="${e.status}">${esc(e.status)}</span>`]),"No sign-ins yet.");
+  $("chips").innerHTML=data.payees.map(p=>`<button class="alt" data-payee="${esc(p)}">${esc(p)}</button>`).join("");
+  $("send").disabled=data.frozen;
+  $("fstate").textContent=data.frozen?"Frozen. Enter your password to unfreeze from your usual device.":"Freezing stops all outgoing payments straight away.";
+  $("fpw").hidden=!data.frozen;$("freeze").textContent=data.frozen?"Unfreeze account":"Freeze account"}
+function renderAdmin(){
+  $("stats").innerHTML=Object.entries(data.stats).map(([k,v])=>`<section><span class="big">${k.startsWith("Money")?rupees(v):v}</span>${k}</section>`).join("");
+  $("chain").innerHTML=data.intact?'<span class="allow">Audit log intact</span>':'<span class="block">Audit log has been tampered with. Reset to start again.</span>';
+  if($("who").options.length===1)data.accounts.forEach(a=>$("who").add(new Option(a.user)));
+  table("accounts",["Account","Peak risk","Alerts","How","Source IPs"],data.accounts.map(a=>[esc(a.user)+(data.frozen.includes(a.user)?" (frozen)":""),a.peak+"/100",a.alerts,esc(a.how.join(", ")||"No threats"),esc(a.ips.join(", "))]),"",data.accounts.map(a=>`data-user="${esc(a.user)}" tabindex="0"`));
+  table("reports",["When","Customer","Event","Note"],data.reports.map(r=>[when(r.ts),esc(r.user),"#"+r.event_id,esc(r.note)]),"No reports from customers.");
+  table("ips",["IP","Reputation","Accounts targeted","Attempts"],data.ips.map(i=>[esc(i.ip),i.reputation,esc(i.accounts.join(", ")),i.attempts]),"No suspicious addresses.");
+  table("events",["Time","Account","Event","Risk","Why","Status"],data.events.filter(e=>!$("who").value||e.user===$("who").value).slice(0,40).map(e=>[when(e.ts),esc(e.user),"#"+e.id+" "+esc(e.kind)+(e.amount?" "+rupees(e.amount):""),`<span class="${e.action}">${e.score}</span>`,esc(e.reasons),
+    `<span class="${e.status}">${esc(e.status)}</span>`+(e.status==="held"?"<br>"+btn("release",e.id,"Release")+btn("reject",e.id,"Reject"):e.status==="pending"?"<br>"+btn("reject",e.id,"Reject"):"")]),"Nothing yet. Use the simulator above.")}
+$("ctabs").innerHTML=["Home","Send money","History","Security","Help"].map(t=>`<button>${t}</button>`).join("");
+$("go").onclick=async()=>{
+  $("go").disabled=true;
+  const ok=await post(role==="admin"?"login":"me/login",{user:$("user").value,username:$("staff").value,otp:$("otp").value,password:$("pw").value,new_device:$("newdev").checked});
+  $("go").disabled=false;$("pw").value="";
+  if(ok){$("find").value=$("payee").value=$("amt").value=$("fpw").value="";$("who").length=1;goTab("Home");show(role);load()}};
+$("pw").onkeydown=e=>{if(e.key==="Enter")$("go").click()};
+$("show").onchange=e=>$("pw").type=e.target.checked?"text":"password";
+$("out").onclick=async()=>{await post("logout");show("login")};
+$("find").oninput=renderCustomer;$("who").onchange=renderAdmin;
+$("send").onclick=async()=>{
+  const payee=$("payee").value.trim(),amount=+$("amt").value;
+  if(!payee||!(amount>0))return toast("Enter who to pay and an amount above zero.");
+  if(!await ask(`Send ${rupees(amount)} to ${payee}?`))return;
+  $("send").disabled=true;
+  const r=await post("me/transfer",{payee,amount});$("send").disabled=false;
+  if(r){toast({completed:"Payment sent.",pending:"Payment waiting for your confirmation.",held:"Payment held for bank review."}[r.status]);$("payee").value=$("amt").value="";goTab("Home");load()}};
+$("freeze").onclick=async()=>{if(await post("me/freeze",{frozen:!data.frozen,password:$("fpw").value})){$("fpw").value="";load()}};
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("button,tr[data-user]");if(!t)return;const d=t.dataset;
+  if(d.role)setRole(d.role);
+  else if(t.parentElement.id==="ctabs")goTab(t.textContent);
+  else if(d.payee){$("payee").value=d.payee;$("amt").focus()}
+  else if(d.amt)$("amt").value=d.amt;
+  else if(d.user){$("who").value=d.user;renderAdmin();$("who").scrollIntoView()}
+  else if(d.act){if(d.act!=="reset"||await ask("Reset all simulated data?")){await post(d.act);load()}}
+  else if(d.release||d.reject){await post("resolve/"+(d.release||d.reject),{approve:!!d.release});load()}
+  else if(d.yes||d.no){if(await ask(d.yes?"Confirm that you made this payment?":"Cancel this payment?")){await post("me/resolve/"+(d.yes||d.no),{approve:!!d.yes});load()}}
+  else if(d.report){if(await ask("Report this payment to the bank?",true)){if(await post("me/report",{event_id:+d.report,note:$("note").value}))toast("Report sent.");load()}}
+});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches("tr[data-user]"))e.target.click()});
+setRole("customer");
+fetch("/api/me").then(r=>{if(r.ok){show("customer");goTab("Home");load()}else fetch("/api/dashboard").then(a=>{if(a.ok){show("admin");load()}})});
+setInterval(()=>{if(!$("dlg").open&&!document.activeElement.matches("#history button,#events button,#alert button"))load()},4000);
+</script>
+</body>
+</html>
+
