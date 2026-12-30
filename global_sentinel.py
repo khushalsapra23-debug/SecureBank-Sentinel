@@ -15,7 +15,7 @@ from sqlalchemy import (Boolean, Column, Float, ForeignKey, ForeignKeyConstraint
                         MetaData, String, Table, Text, create_engine, select, insert, update, text, event)
 from sqlalchemy.engine import make_url
 from werkzeug.middleware.proxy_fix import ProxyFix
-from global_detection import assess, EXTENDED_SIGNALS, POLICY_VERSION
+from global_detection import assess, EXTENDED_SIGNALS, POLICY_VERSION, explain
 
 meta = MetaData()
 versions = Table("gb_schema_version", meta, Column("version", Integer, primary_key=True))
@@ -94,11 +94,6 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def private_host(url):
-    """Railway private networking is already encrypted and its databases offer no verifiable TLS."""
-    return (make_url(url).host or "").endswith(".railway.internal")
-
-
 def scoped(table):
     return select(table).where(table.c.bank == g.bank)
 
@@ -124,13 +119,9 @@ def create_app(config=None):
     url = app.config["DATABASE_URL"]
     if not url or not app.config["REDIS_URL"]:
         raise RuntimeError("Configure GLOBAL_DATABASE_URL and GLOBAL_REDIS_URL, or explicitly enable local development")
-    redis_url = app.config["REDIS_URL"]
-    if not dev and (not url.startswith("postgresql+psycopg://")
-                    or not (make_url(url).query.get("sslmode") == "verify-full" or private_host(url))
-                    or not (redis_url.startswith("rediss://")
-                            or (redis_url.startswith("redis://") and private_host(redis_url)))):
-        raise RuntimeError("Non-development mode requires PostgreSQL with sslmode=verify-full and TLS Redis, "
-                           "or Railway private network addresses")
+    if not dev and (not url.startswith("postgresql+psycopg://") or not app.config["REDIS_URL"].startswith("rediss://")
+                    or make_url(url).query.get("sslmode") != "verify-full"):
+        raise RuntimeError("Non-development mode requires PostgreSQL with sslmode=verify-full and TLS Redis")
     if os.getenv("GLOBAL_TRUST_PROXY") == "1":
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
@@ -379,7 +370,7 @@ def create_app(config=None):
         matches = g.conn.execute(scoped(intelligence).where(intelligence.c.indicator.in_(indicators),
                                 intelligence.c.expires > time.time())).mappings().all() if indicators else []
         return jsonify(incident=dict(item), evidence=[dict(r) for r in evidence], proposals=[dict(r) for r in plans],
-                       assessments=assess(recent), policy_version=POLICY_VERSION,
+                       assessments=explain(assess(recent)), policy_version=POLICY_VERSION,
                        recovery=[dict(r) for r in recovery_rows], intelligence=[dict(r) for r in matches],
                        allowed_actions=sorted(ACTIONS[item["level"]]))
 
@@ -556,6 +547,33 @@ def create_app(config=None):
         rows = g.conn.execute(scoped(audit).where(audit.c.target.in_(targets))
                                .order_by(audit.c.created.desc()).limit(500)).mappings().all()
         return jsonify(timeline=[dict(r) for r in rows], limit=500)
+
+    @app.get("/api/incidents/<id>/report")
+    @permit("audit")
+    def report(id):
+        item = one(incidents, id)
+        if not item:
+            return jsonify(error="Not found"), 404
+        def rows(table):
+            return g.conn.execute(scoped(table).where(table.c.incident == id)).mappings().all()
+        def when(t):
+            return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(t))
+        evidence = sorted(rows(events), key=lambda e: e["occurred"])
+        log("report.export", id)
+        targets = {id} | {r["id"] for t in (events, proposals, recovery, notifications) for r in rows(t)}
+        history = g.conn.execute(scoped(audit).where(audit.c.target.in_(targets))
+                                 .order_by(audit.c.created)).mappings().all()
+        matches = explain(assess([e for e in evidence if e["occurred"] >= item["updated"] - WINDOW]))
+        out = ["SECUREBANK SENTINEL - INCIDENT REPORT (SIMULATION ONLY)",
+               f"Bank: {g.bank}", f"Incident: {id}", f"Level: {item['level']}   Status: {item['status']}",
+               "", "ASSESSMENT (latest 15 minute window)"]
+        out += [f"- {m['category']}: {m['happened']}. {m['why']}. Recommended: {m['next']}." for m in matches] or ["- No rule matched"]
+        out += ["", "EVIDENCE"] + [f"- {when(e['occurred'])} {e['signal']} account={e['account']} service={e['service']}" for e in evidence]
+        out += ["", "APPROVALS AND RESPONSE"] + ([f"- {p['action']}: {p['status']}, proposed by {p['proposer']}, approved by {p['approver'] or '-'}" for p in rows(proposals)] or ["- None"])
+        out += ["", "RECOVERY"] + ([f"- {r['status']}: author {r['author']}, reviewer {r['reviewer'] or '-'}" for r in rows(recovery)] or ["- None"])
+        out += ["", "AUDIT HISTORY"] + [f"- {when(a['created'])} {a['action']} by {a['actor']}" for a in history]
+        return app.response_class("\n".join(out) + "\n", mimetype="text/plain",
+                                  headers={"Content-Disposition": f"attachment; filename=incident-{id[:12]}.txt"})
 
     @app.get("/api/audit")
     @permit("audit")

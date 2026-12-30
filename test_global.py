@@ -197,3 +197,18 @@ def test_intelligence_isolation_and_notification_ack(env):
     assert call(c,t["demo-bank-b responder"],"/api/notifications/"+n+"/ack",{}).status_code == 404
     assert call(c,t["demo-bank-a responder"],"/api/notifications/"+n+"/ack",{}).status_code == 200
 
+
+
+def test_takeover_explained_and_report_restricted(env):
+    app, client, tokens = env
+    analyst, auditor, sensor = (tokens["demo-bank-a " + r] for r in ("analyst", "auditor", "sensor"))
+    for signal in ("failed_auth", "new_device", "session_anomaly"):
+        r = call(client, sensor, "/api/events", {"account": "acct-t", "service": "login", "channel": "IDENTITY",
+                 "signal": signal, "indicator": "dev-t"})
+    path = "/api/incidents/" + r.get_json()["incident"]
+    found = call(client, analyst, path).get_json()["assessments"][0]
+    assert found["category"] == "account_takeover" and found["why"] and found["next"]
+    assert call(client, analyst, path + "/report").status_code == 403
+    assert call(client, tokens["demo-bank-b auditor"], path + "/report").status_code == 404
+    report = call(client, auditor, path + "/report").get_data(as_text=True)
+    assert "SIMULATION ONLY" in report and "failed_auth" in report and "report.export" in report

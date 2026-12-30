@@ -29,3 +29,24 @@ def assess(evidence, version=POLICY_VERSION):
                 matches.append({"category": category, "service": service,
                                 "signals": sorted(required), "policy_version": version})
     return matches
+
+
+# category: (what happened, what the bank should do). Advice only; nothing is executed.
+GUIDANCE = {
+    "account_takeover": ("Failed sign-ins, a new device and an unusual session", "Verify the customer on a trusted channel and request step-up authentication"),
+    "payment_fraud": ("Rapid payments involving a new beneficiary", "Review the payments and beneficiary before further release"),
+    "ransomware_suspected": ("Mass file changes, failed backups and integrity alerts", "Escalate to incident response and check clean backups"),
+    "ddos_suspected": ("A traffic spike with service errors", "Escalate to network operations and review traffic filtering"),
+    "api_abuse": ("API errors with failed authentication", "Review API clients, credentials and rate limits"),
+    "insider_risk": ("A privilege change with an unusual export", "Have an independent reviewer check the access and export"),
+    "supply_chain_risk": ("A package anomaly with an integrity alert", "Verify the package origin and affected builds"),
+    "mobile_risk": ("A malware signal on a new device", "Verify the device with the customer"),
+    "sim_change_risk": ("A SIM change with a new device", "Verify identity without relying on SMS"),
+    "cloud_risk": ("A cloud configuration and privilege change", "Review the change against approved requests"),
+}
+
+
+def explain(matches):
+    return [{**m, "happened": GUIDANCE[m["category"]][0], "next": GUIDANCE[m["category"]][1],
+             "why": "Every required signal arrived on " + m["service"] + " within 15 minutes: " + ", ".join(m["signals"])}
+            for m in matches]

@@ -3,4 +3,5 @@ scikit-learn
 reportlab
 gunicorn
 cryptography
+-r requirements-global.txt
 
