@@ -89,6 +89,13 @@ Add Postgres and Redis from Railway's templates, then set on the web service:
 - `SENTINEL_APPROVER_TOKEN` (optional): another 32 to 128 random characters, different from the
   analyst token. It signs in as an approver on the same synthetic bank, to approve or reject
   the analyst's proposals. It also lasts 30 days from the latest deploy.
+- `SENTINEL_RESPONDER_TOKEN` (optional): a third distinct random value. It signs in as a responder,
+  who simulates approved actions, rolls them back and acknowledges escalations. Same 30 days.
+  Changing the approver or responder value and redeploying revokes that role's previous token.
+  A deploy also adds a new synthetic incident when the demo bank has no open one.
+
+Demo order: analyst proposes; approver approves or rejects; responder simulates and then rolls back;
+analyst records the three recovery checks; approver verifies recovery and closes the incident.
 
 Pre-deploy command: `python deploy/railway_bootstrap.py`. Health check path: `/health/ready`.
 

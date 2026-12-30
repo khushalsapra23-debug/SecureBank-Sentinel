@@ -8,6 +8,7 @@ async function api(path, method="GET", body) {
     ...(body?{body:JSON.stringify(body)}:{})});
   const data=await r.json(); if(!r.ok)throw Error(data.error||"Request failed"); return data;
 }
+function who(r){return r.actor+(r.role?" ("+r.role+")":"")+(r.outcome?" · "+r.outcome:"")}
 function msg(s=""){$("message").textContent=s}
 function time(t){return new Date(t*1000).toLocaleString()}
 function button(label, fn, cls="secondary"){
@@ -60,7 +61,7 @@ async function refresh(){
   if(selected)await inspect(selected);
   $("audit-panel").hidden=principal.role!=="auditor";
   if(principal.role==="auditor"){
-    const a=await api("/api/audit");$("audit").replaceChildren(...a.audit.map(r=>node("p",time(r.created)+" · "+r.action+" · "+r.actor)));
+    const a=await api("/api/audit");$("audit").replaceChildren(...a.audit.map(r=>node("p",time(r.created)+" · "+r.action+" · "+who(r))));
   }
 }
 function decisions(p){
@@ -92,7 +93,7 @@ async function inspect(id){
     const t=await api("/api/incidents/"+id+"/timeline"), panel=node("div",undefined,"item");
     panel.append(node("strong","Incident timeline"));
     const names=Object.fromEntries(d.proposals.map(p=>[p.id,p.action]));
-    t.timeline.forEach(r=>panel.append(node("p",time(r.created)+" · "+r.action+(names[r.target]?" ("+names[r.target]+")":"")+" · "+r.actor)));
+    t.timeline.forEach(r=>panel.append(node("p",time(r.created)+" · "+r.action+(names[r.target]?" ("+names[r.target]+")":"")+" · "+who(r))));
     root.append(panel);
   }));
   root.append(node("h2","Supporting events"));

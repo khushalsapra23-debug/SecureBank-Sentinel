@@ -246,3 +246,43 @@ def test_approver_rejects_and_roles_are_enforced(env):
     assert call(c, approver, "/api/proposals/pending").json["proposals"] == []
     actions = [r["action"] for r in call(c, analyst, base + "/timeline").json["timeline"]]
     assert "response.propose" in actions and "response.reject" in actions
+
+
+def test_full_workflow_to_closure(env):
+    app, c, t = env
+    analyst, approver, responder = (t["demo-bank-a " + r] for r in ("analyst", "approver", "responder"))
+    incident = call(c, analyst, "/api/incidents").json["incidents"][0]["id"]
+    base = "/api/incidents/" + incident
+    action = {"action": "review_service"}
+    pid = call(c, analyst, base + "/proposals", action).json["id"]
+    assert call(c, analyst, base + "/proposals", action).status_code == 409
+    proposal = "/api/proposals/" + pid
+    assert call(c, responder, proposal + "/approve", {}).status_code == 403
+    assert call(c, approver, proposal + "/approve", {}).status_code == 200
+    for other in (analyst, approver):
+        assert call(c, other, proposal + "/simulate", {}).status_code == 403
+    assert call(c, t["demo-bank-b responder"], proposal + "/simulate", {}).status_code == 404
+    assert call(c, responder, base + "/proposals", action).status_code == 403
+    assert call(c, responder, proposal + "/simulate", {}).status_code == 200
+    assert call(c, responder, proposal + "/simulate", {}).status_code == 409
+    assert call(c, approver, base + "/close", {}).status_code == 409
+    assert call(c, responder, proposal + "/rollback", {}).status_code == 200
+    assert call(c, approver, base + "/close", {}).status_code == 409
+    assert call(c, analyst, base + "/recovery", {"backup_check": "bkp-1"}).status_code == 400
+    checks = {"backup_check": "bkp-1", "service_validation": "svc-1", "monitoring_check": "mon-1"}
+    assert call(c, responder, base + "/recovery", checks).status_code == 403
+    rid = call(c, analyst, base + "/recovery", checks).json["id"]
+    assert call(c, analyst, base + "/recovery", checks).status_code == 409
+    assert call(c, approver, base + "/close", {}).status_code == 409
+    assert call(c, responder, f"/api/recovery/{rid}/verify", {}).status_code == 403
+    assert call(c, approver, f"/api/recovery/{rid}/verify", {}).status_code == 200
+    assert call(c, responder, base + "/close", {}).status_code == 403
+    assert call(c, approver, base + "/close", {}).status_code == 200
+    assert call(c, approver, base + "/close", {}).status_code == 409
+    rows = call(c, analyst, base + "/timeline").json["timeline"]
+    seen = {(r["action"], r["role"], r["outcome"]) for r in rows}
+    assert {("response.propose", "analyst", "pending"), ("response.approve", "approver", "approved"),
+            ("response.simulate", "responder", "simulated"), ("response.rollback", "responder", "rolled_back"),
+            ("recovery.record", "analyst", "pending"), ("recovery.verify", "approver", "verified"),
+            ("incident.close", "approver", "closed")} <= seen
+    assert sum(r["action"] == "response.simulate" for r in rows) == 1

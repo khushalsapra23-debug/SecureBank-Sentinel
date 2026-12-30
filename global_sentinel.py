@@ -43,7 +43,7 @@ proposals = Table("gb_proposals", meta, Column("bank", String(64), primary_key=T
 audit = Table("gb_audit", meta, Column("bank", String(64), primary_key=True),
     Column("id", String(32), primary_key=True), Column("actor", String(64), nullable=False),
     Column("action", String(40), nullable=False), Column("target", String(64), nullable=False),
-    Column("created", Float, nullable=False))
+    Column("created", Float, nullable=False), Column("role", String(20)), Column("outcome", String(20)))
 receipts = Table("gb_receipts", meta, Column("bank", String(64), primary_key=True),
     Column("subject", String(64), primary_key=True), Column("nonce", String(64), primary_key=True),
     Column("body_hash", String(64), nullable=False), Column("result", Text, nullable=False),
@@ -103,9 +103,16 @@ def scoped(table):
     return select(table).where(table.c.bank == g.bank)
 
 
+OUTCOMES = {"event.ingest":"recorded", "intelligence.publish":"recorded", "response.propose":"pending",
+            "response.approve":"approved", "response.reject":"rejected", "response.simulate":"simulated",
+            "response.rollback":"rolled_back", "response.cancel":"cancelled", "incident.close":"closed",
+            "recovery.record":"pending", "recovery.verify":"verified", "recovery.stale":"stale",
+            "notification.ack":"acknowledged", "report.export":"exported"}
+
+
 def log(action, target):
-    g.conn.execute(insert(audit).values(bank=g.bank, id=uid(), actor=g.subject,
-                                        action=action, target=target, created=time.time()))
+    g.conn.execute(insert(audit).values(bank=g.bank, id=uid(), actor=g.subject, role=g.role,
+                   action=action, target=target, outcome=OUTCOMES[action], created=time.time()))
 
 
 def one(table, id):
@@ -415,6 +422,9 @@ def create_app(config=None):
             return jsonify(error="Incident is closed"), 409
         if not isinstance(b, dict) or not isinstance(b.get("action"), str) or b["action"] not in ACTIONS[item["level"]]:
             return jsonify(error="Action not allowed for incident level"), 400
+        if g.conn.execute(scoped(proposals).where(proposals.c.incident == id, proposals.c.action == b["action"],
+                          proposals.c.status.in_(["pending","approved","simulated"]))).first():
+            return jsonify(error="This action already has an open proposal"), 409
         p = uid()
         g.conn.execute(insert(proposals).values(bank=g.bank,id=p,incident=id,action=b["action"],
                        proposer=g.subject,status="pending",created=time.time()))
@@ -601,7 +611,7 @@ def create_app(config=None):
         out += ["", "EVIDENCE"] + [f"- {when(e['occurred'])} {e['signal']} account={e['account']} service={e['service']}" for e in evidence]
         out += ["", "APPROVALS AND RESPONSE"] + ([f"- {p['action']}: {p['status']}, proposed by {p['proposer']}, {'rejected' if p['status'] == 'rejected' else 'approved'} by {p['approver'] or '-'}" for p in rows(proposals)] or ["- None"])
         out += ["", "RECOVERY"] + ([f"- {r['status']}: author {r['author']}, reviewer {r['reviewer'] or '-'}" for r in rows(recovery)] or ["- None"])
-        out += ["", "AUDIT HISTORY"] + [f"- {when(a['created'])} {a['action']} by {a['actor']}" for a in history]
+        out += ["", "AUDIT HISTORY"] + [f"- {when(a['created'])} {a['action']} by {a['actor']} ({a['role'] or '-'}): {a['outcome'] or '-'}" for a in history]
         return app.response_class("\n".join(out) + "\n", mimetype="text/plain",
                                   headers={"Content-Disposition": f"attachment; filename=incident-{id[:12]}.txt"})
 
@@ -642,6 +652,12 @@ def create_app(config=None):
                 version = conn.execute(select(versions.c.version)).scalar_one_or_none()
                 if version not in (1, 2):
                     raise RuntimeError("Unknown schema version. Use an approved migration.")
+            # Additive and nullable, so the version stays 2 and the previous release keeps working.
+            present = {c["name"] for c in inspect(engine).get_columns("gb_audit")}
+            with engine.begin() as conn:
+                for column in ("role", "outcome"):
+                    if column not in present:
+                        conn.exec_driver_sql(f"ALTER TABLE gb_audit ADD COLUMN {column} VARCHAR(20)")
             if version == 2:
                 print("Schema version 2 already initialized.")
                 return
