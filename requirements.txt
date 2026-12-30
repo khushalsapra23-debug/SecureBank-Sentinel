@@ -1,7 +1,10 @@
-flask
+Flask>=3.1,<4
 scikit-learn
 reportlab
 gunicorn
 cryptography
--r requirements-global.txt
+# Keep in step with requirements-global.txt. Inlined because Railway's builder copies only this file.
+SQLAlchemy>=2.0,<3
+Flask-Limiter[redis]>=3.8,<5
+psycopg[binary]>=3.2,<4
 
