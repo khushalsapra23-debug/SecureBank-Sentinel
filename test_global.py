@@ -212,3 +212,15 @@ def test_takeover_explained_and_report_restricted(env):
     assert call(client, tokens["demo-bank-b auditor"], path + "/report").status_code == 404
     report = call(client, auditor, path + "/report").get_data(as_text=True)
     assert "SIMULATION ONLY" in report and "failed_auth" in report and "report.export" in report
+
+
+def test_plaintext_connections_only_on_railway_private_network():
+    def build(db, redis):
+        return s.create_app({"DATABASE_URL": "postgresql+psycopg://u:p@%s/d" % db,
+                           "REDIS_URL": redis, "DEV": False})
+    build("postgres.railway.internal", "redis://:p@redis.railway.internal:6379")
+    for db, redis in (("db.example.com", "redis://redis.railway.internal"),
+                      ("postgres.railway.internal", "redis://redis.example.com"),
+                      ("x.railway.internal.example.com", "redis://redis.railway.internal")):
+        with pytest.raises(RuntimeError, match="Non-development"):
+            build(db, redis)
