@@ -437,6 +437,27 @@ def create_app(config=None):
         log("response.approve", id)
         return jsonify(status="approved")
 
+    @app.post("/api/proposals/<id>/reject")
+    @permit("approve")
+    def reject(id):
+        p = one(proposals, id)
+        if not p:
+            return jsonify(error="Not found"), 404
+        if p["status"] != "pending" or p["proposer"] == g.subject:
+            return jsonify(error="Independent review of a pending proposal required"), 409
+        # "approver" holds whoever decided the proposal; status says which way.
+        g.conn.execute(update(proposals).where(proposals.c.bank == g.bank, proposals.c.id == id)
+                       .values(status="rejected",approver=g.subject))
+        log("response.reject", id)
+        return jsonify(status="rejected")
+
+    @app.get("/api/proposals/pending")
+    @permit("approve")
+    def pending_proposals():
+        rows = g.conn.execute(scoped(proposals).where(proposals.c.status == "pending")
+                              .order_by(proposals.c.created).limit(100)).mappings().all()
+        return jsonify(proposals=[dict(r) for r in rows])
+
     @app.post("/api/proposals/<id>/simulate")
     @permit("simulate")
     def simulate(id):
@@ -578,7 +599,7 @@ def create_app(config=None):
                "", "ASSESSMENT (latest 15 minute window)"]
         out += [f"- {m['category']}: {m['happened']}. {m['why']}. Recommended: {m['next']}." for m in matches] or ["- No rule matched"]
         out += ["", "EVIDENCE"] + [f"- {when(e['occurred'])} {e['signal']} account={e['account']} service={e['service']}" for e in evidence]
-        out += ["", "APPROVALS AND RESPONSE"] + ([f"- {p['action']}: {p['status']}, proposed by {p['proposer']}, approved by {p['approver'] or '-'}" for p in rows(proposals)] or ["- None"])
+        out += ["", "APPROVALS AND RESPONSE"] + ([f"- {p['action']}: {p['status']}, proposed by {p['proposer']}, {'rejected' if p['status'] == 'rejected' else 'approved'} by {p['approver'] or '-'}" for p in rows(proposals)] or ["- None"])
         out += ["", "RECOVERY"] + ([f"- {r['status']}: author {r['author']}, reviewer {r['reviewer'] or '-'}" for r in rows(recovery)] or ["- None"])
         out += ["", "AUDIT HISTORY"] + [f"- {when(a['created'])} {a['action']} by {a['actor']}" for a in history]
         return app.response_class("\n".join(out) + "\n", mimetype="text/plain",

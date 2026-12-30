@@ -224,3 +224,25 @@ def test_plaintext_connections_only_on_railway_private_network():
                       ("x.railway.internal.example.com", "redis://redis.railway.internal")):
         with pytest.raises(RuntimeError, match="Non-development"):
             build(db, redis)
+
+
+def test_approver_rejects_and_roles_are_enforced(env):
+    _, c, t = env
+    analyst, approver, outsider = (t[n] for n in ("demo-bank-a analyst", "demo-bank-a approver", "demo-bank-b approver"))
+    incident = call(c, analyst, "/api/incidents").json["incidents"][0]["id"]
+    base = "/api/incidents/" + incident
+    assert call(c, approver, base + "/proposals", {"action": "review_service"}).status_code == 403
+    pid = call(c, analyst, base + "/proposals", {"action": "review_service"}).json["id"]
+    for op in ("approve", "reject"):
+        assert call(c, analyst, f"/api/proposals/{pid}/{op}", {}).status_code == 403
+    assert call(c, analyst, "/api/proposals/pending").status_code == 403
+    assert [p["id"] for p in call(c, approver, "/api/proposals/pending").json["proposals"]] == [pid]
+    assert call(c, outsider, "/api/proposals/pending").json["proposals"] == []
+    assert call(c, outsider, f"/api/proposals/{pid}/reject", {}).status_code == 404
+    assert call(c, approver, f"/api/proposals/{pid}/reject", {}).json == {"status": "rejected"}
+    for op in ("approve", "reject"):
+        assert call(c, approver, f"/api/proposals/{pid}/{op}", {}).status_code == 409
+    assert call(c, t["demo-bank-a responder"], f"/api/proposals/{pid}/simulate", {}).status_code == 409
+    assert call(c, approver, "/api/proposals/pending").json["proposals"] == []
+    actions = [r["action"] for r in call(c, analyst, base + "/timeline").json["timeline"]]
+    assert "response.propose" in actions and "response.reject" in actions

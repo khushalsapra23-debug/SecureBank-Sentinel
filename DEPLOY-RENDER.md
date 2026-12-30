@@ -86,6 +86,10 @@ Add Postgres and Redis from Railway's templates, then set on the web service:
 - `SENTINEL_ACCESS_TOKEN`: 32 to 128 random characters. This is what you paste into the site.
   It signs in as an analyst on a synthetic bank and lasts 30 days from the latest deploy.
 
+- `SENTINEL_APPROVER_TOKEN` (optional): another 32 to 128 random characters, different from the
+  analyst token. It signs in as an approver on the same synthetic bank, to approve or reject
+  the analyst's proposals. It also lasts 30 days from the latest deploy.
+
 Pre-deploy command: `python deploy/railway_bootstrap.py`. Health check path: `/health/ready`.
 
 Connections to `*.railway.internal` hosts are accepted without TLS, because Railway's private
