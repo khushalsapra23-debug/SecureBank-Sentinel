@@ -16,19 +16,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import insert, select, text, update
 from sqlalchemy.engine import make_url
-from global_sentinel import create_app, digest, banks, credentials, events, SCOPED
+from global_sentinel import create_app, digest, banks, credentials, incidents, SCOPED
 
 BANK = "demo-bank-a"
 LIFETIME = 30 * 86400
 
 
 def seed(app, engine):
-    """Fill an empty demo bank with synthetic incidents, through the signed telemetry route.
+    """Give a demo bank with no open incident a synthetic one, through the signed telemetry route.
 
     `app` serves requests as the runtime role; `engine` is the owner, which manages credentials.
     """
     with engine.connect() as conn:  # the owner is a superuser, so row security does not hide rows
-        if conn.execute(select(events.c.id).where(events.c.bank == BANK).limit(1)).first():
+        if conn.execute(select(incidents.c.id).where(incidents.c.bank == BANK,
+                                                     incidents.c.status == "open").limit(1)).first():
             return
     token = secrets.token_urlsafe(32)
     with engine.begin() as conn:
@@ -70,6 +71,9 @@ def provision(engine, token, role, variable):
         else:
             conn.execute(insert(credentials).values(digest=digest(token), bank=BANK, subject=role,
                                                     role=role, active=True, expires=expires))
+        if role != "analyst":  # changing the variable revokes that role's previous token
+            conn.execute(update(credentials).where(credentials.c.bank == BANK, credentials.c.subject == role,
+                         credentials.c.role == role, credentials.c.digest != digest(token)).values(active=False))
 
 
 def main():
@@ -106,6 +110,11 @@ def main():
         if approver == token:
             raise SystemExit("SENTINEL_APPROVER_TOKEN must differ from SENTINEL_ACCESS_TOKEN.")
         provision(engine, approver, "approver", "SENTINEL_APPROVER_TOKEN")
+    responder = os.environ.get("SENTINEL_RESPONDER_TOKEN", "")
+    if responder:
+        if responder in (token, approver):
+            raise SystemExit("SENTINEL_RESPONDER_TOKEN must differ from the other role tokens.")
+        provision(engine, responder, "responder", "SENTINEL_RESPONDER_TOKEN")
     print("Database ready.")
 
 
