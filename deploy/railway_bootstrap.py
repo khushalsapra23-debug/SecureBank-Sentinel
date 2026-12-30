@@ -56,6 +56,22 @@ def seed(app, engine):
             conn.execute(update(credentials).where(credentials.c.digest == digest(token)).values(active=False))
 
 
+def provision(engine, token, role, variable):
+    """Issue or renew the demo bank credential for one role. The subject is the role name."""
+    if not 32 <= len(token) <= 128:
+        raise SystemExit(variable + " must be 32 to 128 characters.")
+    expires = time.time() + LIFETIME
+    with engine.begin() as conn:
+        if not conn.execute(select(banks.c.id).where(banks.c.id == BANK)).first():
+            conn.execute(insert(banks).values(id=BANK))
+        found = conn.execute(select(credentials).where(credentials.c.digest == digest(token))).first()
+        if found:  # a revoked credential stays revoked
+            conn.execute(update(credentials).where(credentials.c.digest == digest(token)).values(expires=expires))
+        else:
+            conn.execute(insert(credentials).values(digest=digest(token), bank=BANK, subject=role,
+                                                    role=role, active=True, expires=expires))
+
+
 def main():
     owner = make_url(os.environ["SENTINEL_OWNER_DATABASE_URL"]).set(drivername="postgresql+psycopg")
     runtime = make_url(os.environ["GLOBAL_DATABASE_URL"])
@@ -83,20 +99,13 @@ def main():
 
     token = os.environ.get("SENTINEL_ACCESS_TOKEN", "")
     if token:
-        if not 32 <= len(token) <= 128:
-            raise SystemExit("SENTINEL_ACCESS_TOKEN must be 32 to 128 characters.")
-        expires = time.time() + LIFETIME
-        with engine.begin() as conn:
-            if not conn.execute(select(banks.c.id).where(banks.c.id == BANK)).first():
-                conn.execute(insert(banks).values(id=BANK))
-            found = conn.execute(select(credentials).where(credentials.c.digest == digest(token))).first()
-            if found:  # a revoked credential stays revoked
-                conn.execute(update(credentials).where(credentials.c.digest == digest(token))
-                             .values(expires=expires))
-            else:
-                conn.execute(insert(credentials).values(digest=digest(token), bank=BANK, subject="analyst",
-                                                        role="analyst", active=True, expires=expires))
+        provision(engine, token, "analyst", "SENTINEL_ACCESS_TOKEN")
         seed(create_app(), engine)  # create_app() uses the restricted runtime login
+    approver = os.environ.get("SENTINEL_APPROVER_TOKEN", "")
+    if approver:
+        if approver == token:
+            raise SystemExit("SENTINEL_APPROVER_TOKEN must differ from SENTINEL_ACCESS_TOKEN.")
+        provision(engine, approver, "approver", "SENTINEL_APPROVER_TOKEN")
     print("Database ready.")
 
 

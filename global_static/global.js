@@ -37,6 +37,14 @@ async function refresh(){
   [["Incidents",incidents.length],...[1,2,3].map(l=>["Level "+l,incidents.filter(i=>i.level===l).length])].forEach(([label,n])=>{
     const c=node("div",undefined,"metric");c.append(node("small",label),node("strong",n));m.append(c);
   });
+  $("pending-panel").hidden=principal.role!=="approver";
+  if(principal.role==="approver"){
+    const {proposals}=await api("/api/proposals/pending"), list=$("pending");list.replaceChildren();
+    if(!proposals.length)list.append(node("p","No proposals are waiting for a decision."));
+    proposals.forEach(p=>{const row=node("div",undefined,"item");
+      row.append(node("strong",p.action),node("p","Incident "+p.incident.slice(0,12)+" · Proposed by "+p.proposer+" · "+time(p.created)),...decisions(p),
+        button("Inspect",()=>inspect(p.incident)));list.append(row)});
+  }
   const q=$("queue");q.replaceChildren();
   const n=await api("/api/notifications"), alerts=$("notifications");alerts.replaceChildren();
   if(!n.notifications.length)alerts.append(node("p","No escalations recorded."));
@@ -55,6 +63,10 @@ async function refresh(){
     const a=await api("/api/audit");$("audit").replaceChildren(...a.audit.map(r=>node("p",time(r.created)+" · "+r.action+" · "+r.actor)));
   }
 }
+function decisions(p){
+  return [["Approve","approve","Approval recorded."],["Reject","reject","Rejection recorded."]].map(([label,op,done])=>
+    button(label,async()=>{await api("/api/proposals/"+p.id+"/"+op,"POST",{});await refresh();msg(done)},op==="approve"?"":"secondary"));
+}
 async function inspect(id){
   const d=await api("/api/incidents/"+id);selected=id;
   const root=$("detail");root.replaceChildren(pill(d.incident.level),node("p",id+" · "+d.incident.status));
@@ -62,7 +74,7 @@ async function inspect(id){
   if(!d.assessments.length)root.append(node("p","No multi-signal rule matched in the current window."));
   d.assessments.forEach(a=>{const c=node("div",undefined,"item");c.append(node("strong",a.category.replaceAll("_"," ")+" · "+a.service),
     node("p","What happened: "+a.happened),node("p","Why flagged: "+a.why),node("p","What to do: "+a.next));root.append(c)});
-  const live=d.proposals.filter(p=>p.status!=="cancelled");
+  const live=d.proposals.filter(p=>!["cancelled","rejected"].includes(p.status));
   const done=[true,live.length>0,live.some(p=>p.approver),live.some(p=>p.approver&&!["pending","approved"].includes(p.status)),
     d.recovery.some(r=>r.status!=="pending"),d.incident.status!=="open"];
   const steps=node("ol",undefined,"steps");
@@ -79,7 +91,8 @@ async function inspect(id){
   root.append(button("View timeline",async()=>{
     const t=await api("/api/incidents/"+id+"/timeline"), panel=node("div",undefined,"item");
     panel.append(node("strong","Incident timeline"));
-    t.timeline.forEach(r=>panel.append(node("p",time(r.created)+" · "+r.action+" · "+r.actor)));
+    const names=Object.fromEntries(d.proposals.map(p=>[p.id,p.action]));
+    t.timeline.forEach(r=>panel.append(node("p",time(r.created)+" · "+r.action+(names[r.target]?" ("+names[r.target]+")":"")+" · "+r.actor)));
     root.append(panel);
   }));
   root.append(node("h2","Supporting events"));
@@ -90,8 +103,8 @@ async function inspect(id){
     actions.append(select,button("Propose review",async()=>{await api("/api/incidents/"+id+"/proposals","POST",{action:select.value});await refresh();msg("Proposal recorded.")}));root.append(actions);
   }
   d.proposals.forEach(p=>{
-    const row=node("div",undefined,"item");row.append(node("strong",p.action),node("p",p.status+" · Proposed by "+p.proposer));
-    if(principal.role==="approver" && p.status==="pending")row.append(button("Approve",async()=>{await api("/api/proposals/"+p.id+"/approve","POST",{});await refresh();msg("Approval recorded.")}));
+    const row=node("div",undefined,"item");row.append(node("strong",p.action),node("p",p.status+" · Proposed by "+p.proposer+(p.approver?" · "+(p.status==="rejected"?"Rejected":"Approved")+" by "+p.approver:"")));
+    if(principal.role==="approver" && p.status==="pending")row.append(...decisions(p));
     if(principal.role==="approver" && ["pending","approved"].includes(p.status))row.append(button("Cancel proposal",async()=>{await api("/api/proposals/"+p.id+"/cancel","POST",{});await refresh();msg("Proposal cancelled.")}));
     if(principal.role==="responder" && ["approved","simulated"].includes(p.status)){
       const op=p.status==="approved"?"simulate":"rollback";
@@ -125,6 +138,6 @@ $("connect").onsubmit=async e=>{e.preventDefault();token=$("token").value.trim()
   principal=await api("/api/whoami");$("token").value="";$("bank").textContent=principal.bank;
   $("role").textContent=principal.subject+" · "+principal.role;$("access").hidden=true;$("workspace").hidden=false;msg();await refresh();
 }catch(err){token="";principal=null;msg(err.message)}};
-$("disconnect").onclick=()=>{token="";principal=null;selected=null;$("access").hidden=false;$("workspace").hidden=true;$("detail").replaceChildren(node("p","Select an incident to inspect evidence."));msg()};
+$("disconnect").onclick=()=>{token="";principal=null;selected=null;$("pending").replaceChildren();$("access").hidden=false;$("workspace").hidden=true;$("detail").replaceChildren(node("p","Select an incident to inspect evidence."));msg()};
 $("refresh").onclick=()=>refresh().catch(e=>msg(e.message));
 
