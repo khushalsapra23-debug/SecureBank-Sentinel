@@ -60,7 +60,19 @@ async function inspect(id){
   const root=$("detail");root.replaceChildren(pill(d.incident.level),node("p",id+" · "+d.incident.status));
   root.append(node("h2","Detection assessment"),node("p","Policy "+d.policy_version+" · Recent signals"));
   if(!d.assessments.length)root.append(node("p","No multi-signal rule matched in the current window."));
-  d.assessments.forEach(a=>root.append(node("p",a.category+" · "+a.service+" · "+a.signals.join(", "))));
+  d.assessments.forEach(a=>{const c=node("div",undefined,"item");c.append(node("strong",a.category.replaceAll("_"," ")+" · "+a.service),
+    node("p","What happened: "+a.happened),node("p","Why flagged: "+a.why),node("p","What to do: "+a.next));root.append(c)});
+  const live=d.proposals.filter(p=>p.status!=="cancelled");
+  const done=[true,live.length>0,live.some(p=>p.approver),live.some(p=>p.approver&&!["pending","approved"].includes(p.status)),
+    d.recovery.some(r=>r.status!=="pending"),d.incident.status!=="open"];
+  const steps=node("ol",undefined,"steps");
+  ["Detection","Investigation","Approval","Simulated response","Recovery","Closure"].forEach((s,i)=>steps.append(node("li",(done[i]?"✓ ":"")+s,done[i]?"done":"")));
+  root.append(steps);
+  if(principal.role==="auditor")root.append(button("Download report",async()=>{
+    const r=await fetch("/api/incidents/"+id+"/report",{headers:{Authorization:"Bearer "+token}});
+    if(!r.ok)throw Error("Report failed");
+    const a=node("a");a.href=URL.createObjectURL(await r.blob());a.download="incident-"+id.slice(0,12)+".txt";a.click();URL.revokeObjectURL(a.href);
+  }));
   root.append(node("h2","Threat intelligence matches"));
   if(!d.intelligence.length)root.append(node("p","No unexpired bank-scoped indicator matches."));
   d.intelligence.forEach(i=>root.append(node("p",i.indicator+" · "+i.provider+" · "+i.confidence)));
